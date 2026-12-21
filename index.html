@@ -350,6 +350,68 @@ document.addEventListener("keydown",function(e){
 render();
 </script>
 <script>if("serviceWorker"in navigator){window.addEventListener("load",function(){navigator.serviceWorker.register("sw.js").catch(function(){})})}</script>
-<script src="habits.js"></script>
+<script>
+(function(){
+if(!goals.habits){goals.habits=[{id:"h1",name:"ضغط",goal:100}];saveGoals()}
+function val(k,id){return ((days[k]||{}).hv||{})[id]||0}
+function setVal(id,v){var d=get(cur);d.hv=d.hv||{};d.hv[id]=Math.max(0,v||0);save();render()}
+function ago(n){var d=new Date();d.setDate(d.getDate()-n);return key(d)}
+function sum(id,n){var t=0;for(var i=0;i<n;i++)t+=val(ago(i),id);return t}
+function met(k,h){var v=val(k,h.id);return h.goal>0?v>=h.goal:v>0}
+function streak(h){var i=met(ago(0),h)?0:1,n=0;while(met(ago(i),h)){n++;i++}return n}
+function pct(v,g){return g>0?Math.min(100,Math.round(v/g*100)):0}
+var inp='style="width:90px;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px 10px;text-align:center"';
+
+function card(){
+  var h='<section class="card"><h2>مهام أساسية يومية</h2>';
+  goals.habits.forEach(function(x){
+    var v=val(cur,x.id),done=x.goal>0&&v>=x.goal;
+    h+='<div class="mn"><div class="trk" style="justify-content:space-between;margin:0">'+(editMode?'<input type="text" data-hn="'+x.id+'" value="'+esc(x.name)+'">':'<b style="text-align:start">'+esc(x.name)+(done?' ✓':'')+'</b>')+'<button class="del" data-a="delh" data-id="'+x.id+'" aria-label="حذف">×</button></div>'+
+    '<div class="trk"><span>عملت</span><input type="number" inputmode="numeric" min="0" data-hv="'+x.id+'" value="'+(v||'')+'" placeholder="0" '+inp+'><span>من</span><input type="number" inputmode="numeric" min="0" data-hg="'+x.id+'" value="'+(x.goal||'')+'" aria-label="الهدف" '+inp+'></div>'+
+    '<div class="bar" style="margin-bottom:8px"><i style="width:'+pct(v,x.goal)+'%"></i></div>'+
+    '<div class="trk" style="margin:0"><input type="number" inputmode="numeric" data-hq="'+x.id+'" placeholder="+ كمية" '+inp+'><button class="btn" data-a="hadd" data-id="'+x.id+'">زيد</button></div></div>';
+  });
+  return h+'<div class="add"><input type="text" data-hnew="1" placeholder="مهمة يومية جديدة (مثلاً: قراءة)"><button class="btn" data-a="addh">أضف</button></div></section>';
+}
+
+function progView(){
+  var h='<div class="head"><h1>تطوري</h1></div>';
+  goals.habits.forEach(function(x){
+    var all=0,best=0,n=0;
+    Object.keys(days).forEach(function(k){var v=val(k,x.id);all+=v;if(v>best)best=v;if(v&&met(k,x))n++});
+    var max=Math.max(x.goal||0,1),bars='';
+    for(var i=13;i>=0;i--)max=Math.max(max,val(ago(i),x.id));
+    for(var j=13;j>=0;j--){var k=ago(j),v=val(k,x.id);
+      bars+='<div style="flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;min-width:0"><small style="font-size:10px">'+(v||'')+'</small><div style="width:100%;height:'+Math.round(v/max*90)+'px;min-height:2px;border-radius:4px;background:'+(met(k,x)?'var(--c,var(--acc))':'var(--mute)')+'"></div><small style="font-size:10px;color:var(--mute)">'+parse(k).getDate()+'</small></div>'}
+    h+='<section class="card"><h2>'+esc(x.name)+'</h2><p style="margin:0 0 10px">اليوم: <b>'+val(ago(0),x.id)+'</b> من '+(x.goal||'؟')+'<br>آخر 7 أيام: <b>'+sum(x.id,7)+'</b><br>آخر 30 يوم: <b>'+sum(x.id,30)+'</b><br>المجموع الكلي: <b>'+all+'</b><br>أحسن يوم: <b>'+best+'</b><br>أيام حققت فيها الهدف: <b>'+n+'</b><br>أيام متتالية: <b>'+streak(x)+'</b></p><div style="display:flex;gap:3px;align-items:flex-end;height:130px">'+bars+'</div></section>';
+  });
+  return goals.habits.length?h:h+'<p>أضف مهمة من صفحة «اليوم».</p>';
+}
+
+var oDay=dayView,oRender=render,oFilled=filled;
+dayView=function(){var h=oDay(),i=h.indexOf('<section class="card">');return h.slice(0,i)+card()+h.slice(i)};
+filled=function(k){var v=(days[k]||{}).hv;return oFilled(k)||!!(v&&Object.values(v).some(Boolean))};
+render=function(){
+  if(view!=="prog")return oRender();
+  app.innerHTML=progView();colorize();
+  document.querySelectorAll("#nav button").forEach(function(b){b.className=b.dataset.v===view?"on":""});
+};
+var nb=document.createElement("button");nb.dataset.v="prog";nb.textContent="تطوري";document.getElementById("nav").appendChild(nb);
+
+document.addEventListener("click",function(e){
+  var b=e.target.closest("[data-a]");if(!b)return;
+  var a=b.dataset.a,id=b.dataset.id;
+  if(a==="hadd"){var q=+app.querySelector('[data-hq="'+id+'"]').value;if(q)setVal(id,val(cur,id)+q)}
+  else if(a==="addh"){var t=app.querySelector('[data-hnew]').value.trim();if(t){goals.habits.push({id:String(Date.now()),name:t,goal:0});saveGoals();render()}}
+  else if(a==="delh"&&confirm("تحذف هذه المهمة؟")){goals.habits=goals.habits.filter(function(x){return x.id!==id});saveGoals();render()}
+});
+document.addEventListener("change",function(e){
+  var s=e.target.dataset;
+  if(s.hv)setVal(s.hv,+e.target.value);
+  else if(s.hg||s.hn){goals.habits.forEach(function(x){if(x.id===s.hg)x.goal=Math.max(0,+e.target.value||0);if(x.id===s.hn)x.name=e.target.value});saveGoals();if(s.hg)render()}
+});
+render();
+})();
+</script>
 </body>
 </html>
